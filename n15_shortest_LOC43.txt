@@ -1,0 +1,51 @@
+n=15 corpus (exp3 manifest 10 + case3 20260331-030925_toolpro 5)
+metric: non-empty lines (LOC)
+shortest LOC=43
+source: exp3\case1\ablation.json batch=2 run_index=1
+
+// @READ_OPERATION
+let get_customers_params = serde_json::json!({
+    "collection": "customers",
+    "query": {
+        "filter": {
+            "first_name": "Mei",
+            "last_name": "Patel",
+            "zip_code": "76165"
+        }
+    }
+});
+let customers_response = call_mcp_tool("get_items", &get_customers_params)
+    .map_err(|e| e.to_string())?;
+let customer_id = customers_response["body"]["data"][0]["id"]
+    .as_i64()
+    .ok_or_else(|| "Failed to extract customer ID".to_string())?;
+
+// @READ_OPERATION
+let get_orders_params = serde_json::json!({
+    "collection": "orders",
+    "query": {
+        "filter": {
+            "customer_id": customer_id,
+            "status": "pending"
+        }
+    }
+});
+let orders_response = call_mcp_tool("get_items", &get_orders_params)
+    .map_err(|e| e.to_string())?;
+let order_id = orders_response["body"]["data"][0]["id"]
+    .as_i64()
+    .ok_or_else(|| "Failed to extract order ID".to_string())?;
+
+// @WRITE_OPERATION
+let patch_order_params = serde_json::json!({
+    "collection": "orders",
+    "item_id": order_id,
+    "data": {
+        "items": [1096508426],
+        "total_amount": serde_json::Value::Number(serde_json::Number::from_f64(55.0).unwrap())
+    }
+});
+let _patch_response = call_mcp_tool("patch_item", &patch_order_params)
+    .map_err(|e| e.to_string())?;
+
+result.insert("reason".to_string(), serde_json::Value::String("Successfully updated the order.".to_string()));

@@ -1,0 +1,113 @@
+n=15 corpus (exp3 manifest 10 + case3 20260331-030925_toolpro 5)
+metric: non-empty lines (LOC)
+longest LOC=102
+source: exp3\case2\ablation.json batch=1 run_index=0
+
+// @READ_OPERATION
+let customers_query = serde_json::json!({
+    "collection": "customers",
+    "query": {
+        "filter": {
+            "name": {
+                "_eq": "Mei Patel"
+            },
+            "postal_code": {
+                "_eq": "76165"
+            }
+        }
+    }
+});
+let customer_response = call_mcp_tool("get_items", &customers_query)
+    .map_err(|e| e.to_string())?;
+let customer_id = customer_response["body"]["data"][0]["id"]
+    .as_i64()
+    .ok_or("Failed to extract customer ID")?;
+
+// @READ_OPERATION
+let orders_query = serde_json::json!({
+    "collection": "orders",
+    "query": {
+        "filter": {
+            "customer_id": {
+                "_eq": customer_id
+            },
+            "status": {
+                "_eq": "pending"
+            }
+        }
+    }
+});
+let orders_response = call_mcp_tool("get_items", &orders_query)
+    .map_err(|e| e.to_string())?;
+let order_ids: Vec<i64> = orders_response["body"]["data"]
+    .as_array()
+    .unwrap_or(&Vec::new())
+    .iter()
+    .filter_map(|item| item["id"].as_i64())
+    .collect();
+
+// @WRITE_OPERATION
+let update_address = serde_json::json!({
+    "collection": "orders",
+    "data": {
+        "shipping_address": "445 Maple Drive, New City"
+    },
+    "filter": {
+        "id": {
+            "_in": order_ids
+        }
+    }
+});
+call_mcp_tool("patch_item", &update_address)
+    .map_err(|e| e.to_string())?;
+
+// @WRITE_OPERATION
+let update_customer_address = serde_json::json!({
+    "collection": "customers",
+    "item_id": customer_id,
+    "data": {
+        "primary_address": "445 Maple Drive, New City"
+    }
+});
+call_mcp_tool("patch_item", &update_customer_address)
+    .map_err(|e| e.to_string())?;
+
+// @READ_OPERATION
+let specific_order_query = serde_json::json!({
+    "collection": "orders",
+    "query": {
+        "filter": {
+            "order_number": {
+                "_eq": "#W4082615"
+            }
+        }
+    }
+});
+let order_response = call_mcp_tool("get_items", &specific_order_query)
+    .map_err(|e| e.to_string())?;
+let order_data = order_response["body"]["data"][0].as_object().unwrap();
+let order_status = order_data.get("status").and_then(|v| v.as_str()).unwrap_or("");
+let order_id = order_data.get("id").and_then(|v| v.as_i64()).unwrap_or(0);
+
+if order_status != "shipped" {
+    // @WRITE_OPERATION
+    let replace_items = serde_json::json!({
+        "collection": "orders",
+        "item_id": order_id,
+        "data": {
+            "items": [
+                {
+                    "sku": "new_simple_puzzle_999",
+                    "quantity": 1
+                }
+            ],
+            "total_price": serde_json::Value::Number(serde_json::Number::from_f64(25.0).unwrap())
+        }
+    });
+    call_mcp_tool("patch_item", &replace_items)
+        .map_err(|e| e.to_string())?;
+} else {
+    result.insert("reason".to_string(), serde_json::Value::String("Order is already shipped, no replacement needed.".to_string()));
+}
+
+result.insert("reason".to_string(), serde_json::Value::String("Processing completed.".to_string()));
